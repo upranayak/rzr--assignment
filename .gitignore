@@ -1,0 +1,13 @@
+# The dataset holds people's names and email addresses, so it is never uploaded
+*.xls
+*.xlsx
+*.csv
+
+# Assignment brief, report files and generated images
+*.pdf
+*.docx
+build_report.py
+output/
+
+.ipynb_checkpoints/
+__pycache__/
