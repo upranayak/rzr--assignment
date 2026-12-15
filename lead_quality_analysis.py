@@ -1,14 +1,3 @@
-"""
-Lead quality case study - all charts and tables.
-
-Calculations use numpy; every chart and table is drawn with matplotlib.
-pandas (with xlrd) is used only to open the .xls file.
-
-    pip install numpy matplotlib pandas xlrd
-    python lead_quality_analysis.py
-
-Images are written to output/charts, the printed numbers to output/results.txt.
-"""
 from math import erfc, exp, gamma, sqrt
 from pathlib import Path
 
@@ -30,9 +19,6 @@ def log(text=""):
     print(text)
 
 
-# ---------------------------------------------------------------------------
-# 1. Load the data into numpy arrays
-# ---------------------------------------------------------------------------
 raw = pd.read_excel(ROOT / "Analyst_case_study_dataset_1_(1).xls")
 
 
@@ -44,7 +30,7 @@ created = raw["LeadCreated"].to_numpy(dtype="datetime64[s]")
 month = created.astype("datetime64[M]").astype(int) % 12 + 1
 days = (created.astype("datetime64[D]") - created.min().astype("datetime64[D]")).astype(float)
 
-status = text("CallStatus")                     # blank = Unknown
+status = text("CallStatus")
 closed = status == "Closed"
 ep = np.isin(status, ["EP Sent", "EP Received", "EP Confirmed"])
 bad_contact = np.isin(status, ["Unable to contact - Bad Contact Information",
@@ -53,12 +39,11 @@ not_qualified = status == "Contacted - Doesn't Qualify"
 bad = bad_contact | not_qualified
 unknown = status == ""
 
-# "google" is search traffic, "Google" is the content network (see referral domains)
 partner = text("Partner")
 source = np.select(
     [partner == "google", partner == "Google", partner == "yahoo", partner == "Call_Center"],
     ["Google search", "Google content network", "Yahoo search", "Call center"],
-    "AdKnowledge")                              # includes 3 Advertise.com leads
+    "AdKnowledge")
 
 adgroup = text("AdGroup")
 words = np.array([" ".join(w).lower() for w in zip(adgroup, text("Keyword"), text("SearchQuery"))])
@@ -85,11 +70,7 @@ N, K = len(closed), int(closed.sum())
 BASE = K / N
 
 
-# ---------------------------------------------------------------------------
-# 2. Statistics, written in numpy
-# ---------------------------------------------------------------------------
 def wilson(k, n, z=1.959964):
-    """95% Wilson confidence interval for a proportion."""
     k, n = np.asarray(k, float), np.asarray(n, float)
     p = k / n
     mid = (p + z**2 / (2 * n)) / (1 + z**2 / n)
@@ -98,7 +79,6 @@ def wilson(k, n, z=1.959964):
 
 
 def chi2_pvalue(x, df):
-    """Upper tail of the chi-square distribution, whole-number df."""
     q, a = (erfc(sqrt(x / 2)), 0.5) if df % 2 else (exp(-x / 2), 1.0)
     while a < df / 2:
         q += (x / 2) ** a * exp(-x / 2) / gamma(a + 1)
@@ -107,7 +87,6 @@ def chi2_pvalue(x, df):
 
 
 def chi2_test(groups, outcome):
-    """Do close rates differ between groups? (Yates correction for 2x2 tables)"""
     _, g = np.unique(groups, return_inverse=True)
     obs = np.zeros((g.max() + 1, 2))
     np.add.at(obs, (g, outcome.astype(int)), 1)
@@ -119,7 +98,6 @@ def chi2_test(groups, outcome):
 
 
 def logistic(y, columns):
-    """Logistic regression by Newton's method. Returns coefficients and p-values (no intercept)."""
     X = np.column_stack([np.ones(len(y))] + [np.asarray(c, float) for c in columns])
     scale = np.abs(X).max(0)
     Xs, b = X / scale, np.zeros(X.shape[1])
@@ -136,14 +114,12 @@ def logistic(y, columns):
 
 
 def trend(y, mask=None, controls=()):
-    """Change in odds per 30 days, and its p-value."""
     m = np.ones(N, bool) if mask is None else mask
     b, p = logistic(y[m].astype(float), [days[m]] + [c[m] for c in controls])
     return np.exp(b[0] * 30), p[0]
 
 
 def rates(groups, order=None, mask=None, min_n=1, sort=False):
-    """Label, leads, closes, close rate and 95% interval for each group."""
     m = np.ones(N, bool) if mask is None else mask
     g, c = groups[m], closed[m]
     labels = np.array(list(order)) if order is not None else np.unique(g)
@@ -160,9 +136,6 @@ def ptext(p):
     return "<0.001" if p < 0.001 else f"{p:.3f}" if p < 0.1 else f"{p:.2f}"
 
 
-# ---------------------------------------------------------------------------
-# 3. Drawing helpers
-# ---------------------------------------------------------------------------
 NAVY, LIGHT, RED, GREY, INK = "#2f5475", "#9fb8cc", "#b5533c", "#a9adb2", "#333333"
 plt.rcParams.update({"font.family": ["Calibri", "DejaVu Sans"], "font.size": 11, "text.parse_math": False,
                      "axes.spines.top": False, "axes.spines.right": False, "axes.edgecolor": "#888888",
@@ -201,7 +174,6 @@ def bar_chart(data, name, height, weak=()):
 
 
 def draw_table(rows, widths, name, left=1):
-    """Plain ruled table. The first `left` columns are left-aligned, the rest right-aligned."""
     widths = np.array(widths, float)
     edges = np.concatenate([[0], np.cumsum(widths)]) / widths.sum()
     lines = np.array([max(str(c).count("\n") + 1 for c in row) for row in rows])
@@ -231,9 +203,6 @@ def log_rates(title, data, p=None):
         log(f"  {str(lab):32s} {k:4d} of {n:5d}  {r:6.1%}  ({lo:.1%} to {hi:.1%})")
 
 
-# ---------------------------------------------------------------------------
-# 4. Overview
-# ---------------------------------------------------------------------------
 log(f"{N} leads, {K} closed, close rate {BASE:.1%}")
 draw_table([["Group", "Statuses included", "Leads", "Share"]] +
            [[a, b, f"{m.sum():,}", f"{m.mean():.1%}"] for a, b, m in [
@@ -243,9 +212,6 @@ draw_table([["Group", "Statuses included", "Leads", "Share"]] +
                ("Unknown", "Blank in the file", unknown)]],
            [1.4, 3.4, 0.7, 0.7], "leads_by_outcome.png", left=2)
 
-# ---------------------------------------------------------------------------
-# 5. Question 1: trend over time
-# ---------------------------------------------------------------------------
 MONTHS = np.arange(4, 10)
 NAMES = ["Apr", "May", "Jun", "Jul", "Aug", "Sep"]
 _, n, k, r, lo, hi = by_month = rates(month, MONTHS)
@@ -304,9 +270,6 @@ log("\nTrend tests (odds multiplier per 30 days, p)")
 for a, (o, p) in tests:
     log(f"  {a:55s} x{o:.3f}  p = {p:.4f}")
 
-# ---------------------------------------------------------------------------
-# 6. Question 2: drivers
-# ---------------------------------------------------------------------------
 d = rates(source, sort=True)
 log_rates("Traffic source", d, chi2_test(source, closed))
 bar_chart(d, "traffic_source.png", 2.4, ["Google content network"])
@@ -354,9 +317,6 @@ log("\nCombined model (also controls for date and the old $7.5-15k form option)"
 for (a, c, _), bi, pi in zip(terms, b, p):
     log(f"  {a:38s} vs {c:15s} odds x{np.exp(bi):.3f}  p = {pi:.4f}")
 
-# ---------------------------------------------------------------------------
-# 7. Question 3: scenarios
-# ---------------------------------------------------------------------------
 TARGET, REVENUE = 0.096, N * 30
 content = source == "Google content network"
 limits = np.isin(debt, ["7500-10000", "More_than_100000"])
